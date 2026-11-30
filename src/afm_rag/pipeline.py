@@ -169,6 +169,8 @@ def ingest_path(
                     flush=True,
                 )
 
+    if not (manuals_indexed or manuals_skipped or manuals_failed):
+        raise ValueError(f"No matching manuals found in {source}. Check the source and filters.")
     return {
         "manuals_indexed": manuals_indexed,
         "manuals_skipped": manuals_skipped,
@@ -190,7 +192,9 @@ def search_index(
 ) -> list[SearchResult]:
     """Run hybrid vector and lexical retrieval against the local SQLite index."""
     with ExitStack() as stack:
-        store = stack.enter_context(HybridStore(db_path, embedding_dims=embedding_dims))
+        store = stack.enter_context(
+            HybridStore(db_path, embedding_dims=embedding_dims, read_only=True)
+        )
         active_embedder = (
             embedder
             if embedder is not None

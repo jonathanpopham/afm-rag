@@ -1,5 +1,6 @@
 """Load Markdown field manuals from directories and vault zip archives."""
 
+import hashlib
 import html
 import re
 import zipfile
@@ -90,13 +91,34 @@ def _make_doc_id(relative_key: str) -> str:
     return "/".join(normalized_parts) or "manual"
 
 
+def _unique_doc_ids(keys: dict[str, str]) -> dict[str, str]:
+    """Preserve ordinary IDs, disambiguating collisions before applying any filters."""
+    bases = {source: _make_doc_id(key) for source, key in keys.items()}
+    reserved = set(bases.values())
+    used: set[str] = set()
+    result: dict[str, str] = {}
+    for source, base in sorted(bases.items()):
+        doc_id = base
+        if base in used:
+            suffix = hashlib.sha256(source.encode()).hexdigest()[:12]
+            doc_id = f"{base}--{suffix}"
+            while doc_id in reserved or doc_id in used:
+                doc_id += "-duplicate"
+        used.add(doc_id)
+        result[source] = doc_id
+    return result
+
+
 def load_markdown_dir(root: Path) -> list[ManualDocument]:
     """Load all Markdown files recursively from a directory tree."""
     if not root.is_dir():
         raise FileNotFoundError(f"Manual directory does not exist: {root}")
 
     documents: list[ManualDocument] = []
-    for md_path in sorted(path for path in root.rglob("*.md") if path.is_file()):
+    paths = sorted(path for path in root.rglob("*.md") if path.is_file())
+    keys = [path.relative_to(root).as_posix() for path in paths]
+    doc_ids = _unique_doc_ids({key: key for key in keys})
+    for md_path in paths:
         rel_path = md_path.relative_to(root)
         parent_parts = rel_path.parent.parts
 
@@ -111,7 +133,7 @@ def load_markdown_dir(root: Path) -> list[ManualDocument]:
 
         documents.append(
             ManualDocument(
-                doc_id=_make_doc_id(rel_key),
+                doc_id=doc_ids[rel_key],
                 title=title,
                 category=category,
                 subcategory=subcategory,
@@ -144,6 +166,28 @@ def iter_vault_zip_manuals(
     target_status = status_filter.strip().lower() if status_filter else None
     target_category = category_filter.strip().lower() if category_filter else None
 
+    # Resolve collisions across every archive before status/category/limit filtering.
+    members_by_zip: dict[Path, list[str]] = {}
+    keys: dict[str, str] = {}
+    for zip_path in zip_paths:
+        category = zip_path.parent.name if zip_path.parent != md_root else "Uncategorized"
+        rel_zip = zip_path.relative_to(md_root).as_posix()
+        with zipfile.ZipFile(zip_path, "r") as archive:
+            members = sorted(
+                name
+                for name in archive.namelist()
+                if not name.endswith("/")
+                and not name.startswith("__MACOSX/")
+                and not PurePosixPath(name).name.startswith("._")
+                and PurePosixPath(name).suffix.lower() == ".md"
+            )
+        if len(members) != len(set(members)):
+            raise ValueError(f"Duplicate archive member names in {rel_zip}")
+        members_by_zip[zip_path] = members
+        for name in members:
+            keys[f"{rel_zip}::{name}"] = f"{category}/{zip_path.stem}/{name}"
+    doc_ids = _unique_doc_ids(keys)
+
     for zip_path in zip_paths:
         category = zip_path.parent.name if zip_path.parent != md_root else "Uncategorized"
         if target_category is not None and category.lower() != target_category:
@@ -153,15 +197,8 @@ def iter_vault_zip_manuals(
         rel_zip = zip_path.relative_to(md_root).as_posix()
 
         with zipfile.ZipFile(zip_path, "r") as archive:
-            for member_name in sorted(archive.namelist()):
-                if member_name.endswith("/") or member_name.startswith("__MACOSX/"):
-                    continue
-
+            for member_name in members_by_zip[zip_path]:
                 member_posix = PurePosixPath(member_name)
-                if member_posix.name.startswith("._"):
-                    continue
-                if member_posix.suffix.lower() != ".md":
-                    continue
 
                 raw_bytes = archive.read(member_name)
                 raw_text = raw_bytes.decode("utf-8", errors="replace")
@@ -174,7 +211,7 @@ def iter_vault_zip_manuals(
                 title = _extract_title(clean_body, member_posix.stem, frontmatter=meta)
 
                 # Include category and subcategory in the key so identical filenames stay unique.
-                doc_id = _make_doc_id(f"{category}/{subcategory}/{member_name}")
+                doc_id = doc_ids[f"{rel_zip}::{member_name}"]
                 yield ManualDocument(
                     doc_id=doc_id,
                     title=title,

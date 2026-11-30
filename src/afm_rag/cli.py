@@ -1,16 +1,27 @@
 """Command-line interface for ingesting, searching, evaluating, and querying manuals."""
 
 import argparse
+import json
+import os
+import sqlite3
+import sys
 import time
 from pathlib import Path
 
-from afm_rag.embeddings import DEFAULT_EMBED_DIMS, DEFAULT_EMBED_MODEL, OllamaEmbedder
-from afm_rag.eval import evaluate_retrieval
+import httpx
+
+from afm_rag.embeddings import (
+    DEFAULT_EMBED_DIMS,
+    DEFAULT_EMBED_MODEL,
+    DEFAULT_OLLAMA_URL,
+    OllamaEmbedder,
+)
+from afm_rag.eval import FIXTURE_EVAL_CASES, evaluate_retrieval, load_eval_cases
 from afm_rag.generator import DEFAULT_CHAT_MODEL, OllamaGenerator
 from afm_rag.pipeline import ask_manuals, ingest_path, search_index
 from afm_rag.store import HybridStore
 
-DEFAULT_DB_PATH = "afm_rag.db"
+DEFAULT_DB_PATH = os.environ.get("AFM_RAG_DB", "afm_rag.db")
 
 
 def _parse_think_level(value: str) -> str | bool:
@@ -78,6 +89,12 @@ def build_parser() -> argparse.ArgumentParser:
     stats_parser = subparsers.add_parser("stats", help="Display SQLite index statistics.")
     stats_parser.add_argument("--db", type=Path, default=Path(DEFAULT_DB_PATH))
 
+    audit_parser = subparsers.add_parser(
+        "audit", help="Verify index integrity and source coverage."
+    )
+    audit_parser.add_argument("--db", type=Path, default=Path(DEFAULT_DB_PATH))
+    audit_parser.add_argument("--source", type=Path)
+
     eval_parser = subparsers.add_parser(
         "eval",
         help="Evaluate Hit@K and MRR against fixture doctrine questions.",
@@ -86,14 +103,35 @@ def build_parser() -> argparse.ArgumentParser:
     eval_parser.add_argument("--top-k", type=int, default=3)
     eval_parser.add_argument("--embed-model", default=DEFAULT_EMBED_MODEL)
     eval_parser.add_argument("--dims", type=int, default=DEFAULT_EMBED_DIMS)
+    eval_parser.add_argument(
+        "--cases", type=Path, help="JSON cases labeled for the queried corpus."
+    )
+    eval_parser.add_argument("--json", action="store_true", help="Print a machine-readable report.")
+    eval_parser.add_argument("--min-hit-rate", type=float, default=0.0)
+    eval_parser.add_argument("--min-mrr", type=float, default=0.0)
+
+    for command in (ingest_parser, search_parser, ask_parser, eval_parser):
+        command.add_argument(
+            "--ollama-url", default=os.environ.get("AFM_RAG_OLLAMA_URL", DEFAULT_OLLAMA_URL)
+        )
 
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main(argv: list[str] | None = None) -> int:
     """Execute the selected afm-rag CLI subcommand."""
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.command != "ingest" and not args.db.is_file():
+        raise FileNotFoundError(f"Index does not exist: {args.db}. Run afm-rag ingest first.")
+
+    if args.command == "audit":
+        from afm_rag.audit import audit_index
+
+        report = audit_index(args.db, args.source)
+        print(json.dumps(report, indent=2))
+        return 0 if report["consistent"] and report["source_complete"] is not False else 1
 
     if args.command == "ingest":
         start_time = time.perf_counter()
@@ -112,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
             model=args.embed_model,
             batch_size=args.batch_size,
             dimensions=args.dims,
+            base_url=args.ollama_url,
         ) as embedder:
             summary = ingest_path(
                 source=args.source,
@@ -136,10 +175,12 @@ def main(argv: list[str] | None = None) -> int:
             f"{summary['chunks_indexed']} chunks written.",
             flush=True,
         )
-        return 0
+        return 1 if summary["manuals_failed"] else 0
 
     if args.command == "search":
-        with OllamaEmbedder(model=args.embed_model, dimensions=args.dims) as embedder:
+        with OllamaEmbedder(
+            model=args.embed_model, dimensions=args.dims, base_url=args.ollama_url
+        ) as embedder:
             results = search_index(
                 query=args.query,
                 db_path=args.db,
@@ -165,8 +206,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "ask":
         think_mode = _parse_think_level(args.think)
         with (
-            OllamaEmbedder(model=args.embed_model, dimensions=args.dims) as embedder,
-            OllamaGenerator(model=args.model, think=think_mode) as generator,
+            OllamaEmbedder(
+                model=args.embed_model, dimensions=args.dims, base_url=args.ollama_url
+            ) as embedder,
+            OllamaGenerator(
+                model=args.model, think=think_mode, base_url=args.ollama_url
+            ) as generator,
         ):
             rag_answer = ask_manuals(
                 question=args.question,
@@ -191,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "stats":
-        with HybridStore(args.db, embedding_dims=None) as store:
+        with HybridStore(args.db, embedding_dims=None, read_only=True) as store:
             data = store.stats()
         print(f"Manuals: {data['manual_count']}")
         print(f"Chunks: {data['chunk_count']}")
@@ -200,11 +245,24 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "eval":
+        if not 0 <= args.min_hit_rate <= 1 or not 0 <= args.min_mrr <= 1:
+            raise ValueError("Evaluation thresholds must be between 0 and 1.")
+        cases = load_eval_cases(args.cases) if args.cases else FIXTURE_EVAL_CASES
         with (
-            HybridStore(args.db, embedding_dims=args.dims) as store,
-            OllamaEmbedder(model=args.embed_model, dimensions=args.dims) as embedder,
+            HybridStore(args.db, embedding_dims=args.dims, read_only=True) as store,
+            OllamaEmbedder(
+                model=args.embed_model, dimensions=args.dims, base_url=args.ollama_url
+            ) as embedder,
         ):
-            report = evaluate_retrieval(store=store, embedder=embedder, top_k=args.top_k)
+            report = evaluate_retrieval(
+                store=store, embedder=embedder, top_k=args.top_k, cases=cases
+            )
+        result = (
+            0 if report["hit_at_k"] >= args.min_hit_rate and report["mrr"] >= args.min_mrr else 1
+        )
+        if args.json:
+            print(json.dumps(report, indent=2))
+            return result
         print(
             f"Cases: {report['cases_total']} | Hits: {report['hits']} | "
             f"Hit@{args.top_k}: {report['hit_at_k']:.2f} | MRR: {report['mrr']:.2f}"
@@ -215,9 +273,18 @@ def main(argv: list[str] | None = None) -> int:
                 f"  [{status}] rr={item['reciprocal_rank']:.2f} "
                 f"| top={item['top_section']} | {item['question']}"
             )
-        return 0
+        return result
 
     return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Return an actionable nonzero error instead of a traceback for operational failures."""
+    try:
+        return _main(argv)
+    except (OSError, ValueError, sqlite3.Error, httpx.HTTPError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

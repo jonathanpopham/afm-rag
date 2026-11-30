@@ -58,6 +58,7 @@ def test_mcp_server_registers_and_executes_all_tools(tmp_path: Path) -> None:
                 "list_manuals",
                 "search_manuals",
                 "read_manual_section",
+                "ask_manuals",
             }
 
             stats_res = await server.call_tool("index_stats", {})

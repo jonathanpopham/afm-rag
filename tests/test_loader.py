@@ -126,3 +126,29 @@ def test_iter_vault_zip_manuals_reads_md_filters_status_and_honors_limit(tmp_pat
     limited_docs = list(iter_vault_zip_manuals(tmp_path, limit=1))
     assert len(limited_docs) == 1
     assert limited_docs[0].doc_id == docs[0].doc_id
+
+
+def test_colliding_filenames_keep_both_documents_and_stable_filtered_ids(tmp_path: Path) -> None:
+    paths = ["Map Reading.md", "Map-Reading.md"]
+    bodies = [
+        "---\nstatus: superseded\n---\n# Earlier map guide\nEarlier text.",
+        "---\nstatus: active\n---\n# Current map guide\nCurrent text.",
+    ]
+    directory = tmp_path / "directory"
+    directory.mkdir()
+    for name, body in zip(paths, bodies, strict=True):
+        (directory / name).write_text(body)
+    docs = load_markdown_dir(directory)
+    assert len({doc.doc_id for doc in docs}) == 2
+    assert docs[0].doc_id == "map-reading"
+
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    with zipfile.ZipFile(vault / "Navigation.zip", "w") as archive:
+        for name, body in zip(paths, bodies, strict=True):
+            archive.writestr(name, body)
+    all_docs = list(iter_vault_zip_manuals(vault))
+    active_docs = list(iter_vault_zip_manuals(vault, status_filter="active"))
+    assert len({doc.doc_id for doc in all_docs}) == 2
+    assert active_docs[0].doc_id == all_docs[1].doc_id
+    assert all_docs[0].text != all_docs[1].text

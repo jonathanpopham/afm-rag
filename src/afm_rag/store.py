@@ -120,20 +120,30 @@ class HybridStore:
         self,
         db_path: Path | str,
         embedding_dims: int | None = DEFAULT_EMBED_DIMS,
+        *,
+        read_only: bool = False,
     ) -> None:
         """Open or initialize the hybrid SQLite database and virtual tables."""
         if embedding_dims is not None and embedding_dims <= 0:
             raise ValueError("embedding_dims must be positive.")
 
         self.db_path = str(db_path)
-        if self.db_path != ":memory:":
+        if read_only:
+            path = Path(self.db_path).resolve()
+            if not path.is_file():
+                raise FileNotFoundError(f"Index does not exist: {path}. Run afm-rag ingest first.")
+        elif self.db_path != ":memory:":
             Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
 
-        self.conn = sqlite3.connect(self.db_path, timeout=30.0)
+        self.conn = sqlite3.connect(
+            path.as_uri() + "?mode=ro" if read_only else self.db_path,
+            uri=read_only,
+            timeout=30.0,
+        )
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA busy_timeout = 30000")
 
-        if self.db_path != ":memory:":
+        if self.db_path != ":memory:" and not read_only:
             self.conn.execute("PRAGMA journal_mode = WAL")
             self.conn.execute("PRAGMA synchronous = NORMAL")
         self.conn.execute("PRAGMA foreign_keys = ON")
@@ -144,8 +154,16 @@ class HybridStore:
         finally:
             self.conn.enable_load_extension(False)
 
-        self.embedding_dims = self._resolve_embedding_dims(embedding_dims)
-        self._create_schema()
+        try:
+            self.embedding_dims = self._resolve_embedding_dims(embedding_dims)
+            if read_only:
+                self.conn.execute("PRAGMA query_only = ON")
+                self.conn.execute("SELECT chunk_id FROM chunks LIMIT 1")
+            else:
+                self._create_schema()
+        except Exception:
+            self.conn.close()
+            raise
 
     def _resolve_embedding_dims(self, requested_dims: int | None) -> int:
         """Validate requested vector dimensions against existing database metadata."""
