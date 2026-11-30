@@ -130,8 +130,10 @@ def test_iter_vault_zip_manuals_reads_md_filters_status_and_honors_limit(tmp_pat
 
 def test_colliding_filenames_keep_both_documents_and_stable_filtered_ids(tmp_path: Path) -> None:
     paths = ["Map Reading.md", "Map-Reading.md"]
-    bodies = ["---\nstatus: superseded\n---\n# Earlier map guide\nEarlier text.",
-              "---\nstatus: active\n---\n# Current map guide\nCurrent text."]
+    bodies = [
+        "---\nstatus: superseded\n---\n# Earlier map guide\nEarlier text.",
+        "---\nstatus: active\n---\n# Current map guide\nCurrent text.",
+    ]
     directory = tmp_path / "directory"
     directory.mkdir()
     for name, body in zip(paths, bodies, strict=True):

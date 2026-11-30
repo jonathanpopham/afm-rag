@@ -12,6 +12,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CASES = (
     (
+        "colliding document identifiers",
+        "src/afm_rag/loader.py",
+        "        if base in used:",
+        "        if False:",
+        "tests/test_loader.py::test_colliding_filenames_keep_both_documents_and_stable_filtered_ids",
+    ),
+    (
         "read-only connection",
         "src/afm_rag/store.py",
         "        self.db_path = str(db_path)",

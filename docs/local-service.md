@@ -61,7 +61,10 @@ cat "$HOME/Library/Application Support/afm-rag/import-status.json"
 
 The separate `local.afm-rag.import` LaunchAgent prevents idle sleep during import,
 skips unchanged manuals, retries unsuccessful runs, and resumes at user login.
-Each manual commits atomically. The report reaches `phase: complete` only after
+Each manual commits atomically. Filename slug collisions receive a deterministic
+suffix so punctuation variants with different content cannot overwrite each other.
+The first sorted filename retains the existing identifier; ordinary IDs stay unchanged.
+The report reaches `phase: complete` only after
 all manuals have been processed and a full consistency/coverage audit succeeds.
 That audit checks source hashes/metadata, manual chunk counts, foreign keys,
 and identical chunk identifiers in vector and full-text indexes. A managed-import
@@ -92,7 +95,7 @@ uv run --frozen afm-rag eval --db /absolute/path/to/afm_rag.db \
   --cases eval/vault-smoke.json --top-k 5 --min-hit-rate 0.8 --min-mrr 0.6 --json
 ```
 
-CI runs the complete automated suite and four selected mutations using isolated
+CI runs the complete automated suite and five selected mutations using isolated
 copies and passing controls. The live demo reads the real service/index, searches,
 reads the source section, generates an answer using Ollama, and checks citation
 bounds. It emits JSON-line evidence and never writes to the index. Run it locally

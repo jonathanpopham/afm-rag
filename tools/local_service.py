@@ -100,6 +100,7 @@ def install(args) -> int:
     path.write_bytes(plistlib.dumps(configuration))
     try:
         run("launchctl", "bootstrap", domain, str(path))
+        run("launchctl", "kickstart", f"{domain}/{label}")
         if not args.import_source:
             deadline = time.monotonic() + 30
             while True:
@@ -119,6 +120,7 @@ def install(args) -> int:
         if previous:
             path.write_bytes(previous)
             run("launchctl", "bootstrap", domain, str(path))
+            run("launchctl", "kickstart", f"{domain}/{label}")
         else:
             path.unlink(missing_ok=True)
         raise
