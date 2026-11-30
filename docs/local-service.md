@@ -29,7 +29,7 @@ excerpts directly. The stdio transport and all original CLI commands also remain
 available. `ask_manuals` defaults to active manuals; search filters are explicit.
 
 `local.afm-rag.service` starts at user login and restarts after crashes, with a
-30-second timer fallback when macOS defers automatic KeepAlive respawns. It serves
+calendar trigger each minute when macOS defers automatic KeepAlive respawns. It serves
 an immutable snapshot of the installed Git revision under
 `~/Library/Application Support/afm-rag/releases/`. The database remains at the
 explicit path supplied above. Reinstalling selects another committed revision;
@@ -61,7 +61,8 @@ cat "$HOME/Library/Application Support/afm-rag/import-status.json"
 ```
 
 The separate `local.afm-rag.import` LaunchAgent prevents idle sleep during import,
-skips unchanged manuals, retries unsuccessful runs on a 60-second timer, and resumes at user login.
+skips unchanged manuals, retries unsuccessful runs on a calendar trigger each minute,
+and resumes at user login.
 Each manual commits atomically. Filename slug collisions receive a deterministic
 suffix so punctuation variants with different content cannot overwrite each other.
 The first sorted filename retains the existing identifier; ordinary IDs stay unchanged.

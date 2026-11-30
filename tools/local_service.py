@@ -102,8 +102,8 @@ def install(args) -> int:
         "RunAtLoad": True,
         "KeepAlive": {"SuccessfulExit": False} if args.import_source else True,
         "ThrottleInterval": 60 if args.import_source else 10,
-        # Timer demand also starts jobs when macOS defers KeepAlive respawns.
-        "StartInterval": 60 if args.import_source else 30,
+        # Calendar demand works even when macOS defers KeepAlive and interval spawns.
+        "StartCalendarInterval": {},
         "StandardOutPath": str(logs / f"{label}.out.log"),
         "StandardErrorPath": str(logs / f"{label}.err.log"),
     }
