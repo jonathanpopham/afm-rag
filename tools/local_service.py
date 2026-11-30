@@ -24,6 +24,18 @@ def run(*args, check=True):
     return subprocess.run(args, check=check, text=True, capture_output=True)
 
 
+def bootstrap(domain: str, path: Path) -> None:
+    """Allow launchd to finish asynchronous bootout before replacing the same label."""
+    deadline = time.monotonic() + 10
+    while True:
+        result = run("launchctl", "bootstrap", domain, str(path), check=False)
+        if result.returncode == 0:
+            return
+        if result.returncode != 5 or time.monotonic() >= deadline:
+            raise RuntimeError(f"Could not load {path.name}: {result.stderr.strip()}")
+        time.sleep(0.25)
+
+
 def install(args) -> int:
     if sys.platform != "darwin":
         raise ValueError("This installer uses macOS LaunchAgents.")
@@ -101,7 +113,7 @@ def install(args) -> int:
     run("launchctl", "bootout", f"{domain}/{label}", check=False)
     path.write_bytes(plistlib.dumps(configuration))
     try:
-        run("launchctl", "bootstrap", domain, str(path))
+        bootstrap(domain, path)
         run("launchctl", "kickstart", f"{domain}/{label}")
         if not args.import_source:
             deadline = time.monotonic() + 30
@@ -121,7 +133,7 @@ def install(args) -> int:
         run("launchctl", "bootout", f"{domain}/{label}", check=False)
         if previous:
             path.write_bytes(previous)
-            run("launchctl", "bootstrap", domain, str(path))
+            bootstrap(domain, path)
             run("launchctl", "kickstart", f"{domain}/{label}")
         else:
             path.unlink(missing_ok=True)
