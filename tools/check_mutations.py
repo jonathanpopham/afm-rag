@@ -84,7 +84,7 @@ def main() -> int:
     for name, filename, old, new, test in CASES:
         with tempfile.TemporaryDirectory(prefix="afm-mutation-") as temp:
             directory = Path(temp)
-            for tree in ("src", "tests"):
+            for tree in ("src", "tests", "tools"):
                 shutil.copytree(
                     ROOT / tree, directory / tree, ignore=shutil.ignore_patterns("__pycache__")
                 )

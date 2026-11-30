@@ -19,6 +19,11 @@ def main() -> int:
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args()
+    identity = {
+        "revision": os.environ.get("AFM_RAG_REVISION"),
+        "db": str(args.db.resolve()),
+        "source": str(args.source.resolve()),
+    }
     # A second managed importer must not contend with this one for model/database resources.
     lock = args.db.with_suffix(".import.lock").open("a")
     try:
@@ -26,12 +31,20 @@ def main() -> int:
     except BlockingIOError:
         print("An import is already running for this database.", flush=True)
         return 1
+    if args.report.exists():
+        previous = json.loads(args.report.read_text())
+        if previous.get("phase") == "complete" and all(
+            previous.get(key) == value for key, value in identity.items()
+        ):
+            print("This import already completed; keeping its audit report.", flush=True)
+            return 0
     args.report.parent.mkdir(parents=True, exist_ok=True)
     started = datetime.now(UTC).isoformat()
 
     def record(phase: str, **values) -> None:
         report = {
             "phase": phase,
+            **identity,
             "started_at": started,
             "updated_at": datetime.now(UTC).isoformat(),
             **values,
