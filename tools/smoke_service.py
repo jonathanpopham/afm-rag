@@ -84,5 +84,5 @@ async def exercise(url: str) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", default="http://127.0.0.1:8741/mcp")
+    parser.add_argument("--url", default="http://127.0.0.1:8742/mcp")
     asyncio.run(exercise(parser.parse_args().url))

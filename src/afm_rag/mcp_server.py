@@ -303,7 +303,7 @@ def main() -> None:
     parser.add_argument("--transport", choices=("stdio", "streamable-http"), default="stdio")
     parser.add_argument("--db", type=Path)
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8741)
+    parser.add_argument("--port", type=int, default=8742)
     args = parser.parse_args()
     server = create_mcp_server(db_path=args.db)
     if args.transport == "stdio":

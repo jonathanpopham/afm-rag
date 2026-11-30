@@ -2,7 +2,7 @@
 
 Run the Python service and Ollama natively on macOS. This retains native model
 acceleration and keeps the existing SQLite index outside each code release.
-The HTTP service listens only on `127.0.0.1:8741`; it is intended for local clients.
+The HTTP service listens only on `127.0.0.1:8742`; it is intended for local clients.
 It does not provide remote authentication. This deployment does not implement
 the separate Harbor/Flux platform release path.
 
@@ -19,8 +19,8 @@ From a clean, committed checkout, with an existing index:
 python3 tools/local_service.py install \
   --python /absolute/path/to/afm-rag/.venv/bin/python \
   --db /absolute/path/to/afm_rag.db
-curl --fail http://127.0.0.1:8741/readyz
-codex mcp add afm-rag --url http://127.0.0.1:8741/mcp
+curl --fail http://127.0.0.1:8742/readyz
+codex mcp add afm-rag --url http://127.0.0.1:8742/mcp
 ```
 
 Restart Codex to load the updated MCP connection. Ask it to use `ask_manuals` for

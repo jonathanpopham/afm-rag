@@ -149,7 +149,7 @@ def main() -> int:
     parser.add_argument("action", choices=("install", "status", "stop"))
     parser.add_argument("--python", type=Path)
     parser.add_argument("--db", type=Path)
-    parser.add_argument("--port", type=int, default=8741)
+    parser.add_argument("--port", type=int, default=8742)
     parser.add_argument("--ollama-url", default="http://localhost:11434")
     parser.add_argument("--import-source", type=Path)
     args = parser.parse_args()
