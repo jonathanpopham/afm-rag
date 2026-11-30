@@ -1,6 +1,9 @@
 """Regression tests for source coverage and truthful command exit status."""
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -80,3 +83,25 @@ def test_ingest_rejects_source_without_manuals(tmp_path: Path, capsys) -> None:
     db = tmp_path / "index.db"
     assert main(["ingest", str(source), "--db", str(db)]) == 1
     assert "no matching manuals" in capsys.readouterr().err.lower()
+
+
+def test_completed_managed_import_is_not_repeated(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    db = tmp_path / "index.db"
+    with HybridStore(db):
+        pass
+    report = tmp_path / "report.json"
+    completed = {"phase": "complete", "revision": "tested-revision",
+                 "source": str(source.resolve()), "db": str(db.resolve())}
+    report.write_text(json.dumps(completed))
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, str(root / "tools/complete_import.py"), "--source", str(source),
+         "--db", str(db), "--report", str(report)],
+        env={**os.environ, "AFM_RAG_REVISION": "tested-revision", "PYTHONPATH": str(root / "src")},
+        text=True, capture_output=True, check=False, timeout=10,
+    )
+    print(json.dumps({"event": "completed-import", "exit": result.returncode, "stderr": result.stderr}))
+    assert result.returncode == 0
+    assert json.loads(report.read_text()) == completed
