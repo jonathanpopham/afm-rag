@@ -4,6 +4,8 @@ import asyncio
 import json
 from pathlib import Path
 
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 from starlette.testclient import TestClient
 
 from afm_rag.cli import main
@@ -63,9 +65,9 @@ def test_mcp_rejects_unbounded_result_requests(tmp_path: Path) -> None:
             ("list_manuals", {"limit": 1001}),
             ("read_manual_section", {"doc_id": "manual", "max_chunks": 1001}),
         ]:
-            result = await server.call_tool(name, arguments)
-            print(json.dumps({"event": "bounded-request", "tool": name, "error": result.is_error}))
-            assert result.is_error
+            with pytest.raises(ToolError, match="between 1 and 1000"):
+                await server.call_tool(name, arguments)
+            print(json.dumps({"event": "bounded-request", "tool": name, "rejected": True}))
 
     asyncio.run(exercise())
 
