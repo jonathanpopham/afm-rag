@@ -1,0 +1,34 @@
+[
+  {
+    "question": "What ground area does an eight-digit grid coordinate locate?",
+    "expected_doc_substr": "tc-21-305-20-2016-01",
+    "expected_section_substr": "USING THE MILITARY GRID REFERENCE SYSTEM",
+    "status": "active",
+    "subcategory": "Sustainment"
+  },
+  {
+    "question": "How do you convert kilometers to miles when estimating distance on a map?",
+    "expected_doc_substr": "tc-21-305-20-2016-01",
+    "expected_section_substr": "ESTIMATING THE DISTANCE",
+    "status": "active",
+    "subcategory": "Sustainment"
+  },
+  {
+    "question": "According to ADP 6-22, what are the three core leader attribute categories?",
+    "expected_doc_substr": "adp-6-22-2019-07",
+    "expected_section_substr": "CORE LEADER ATTRIBUTES",
+    "status": "active"
+  },
+  {
+    "question": "How does ADP 6-22 define leadership in terms of purpose, direction, and motivation?",
+    "expected_doc_substr": "adp-6-22-2019-07",
+    "expected_section_substr": "ARMY LEADERSHIP",
+    "status": "active"
+  },
+  {
+    "question": "According to ADP 7-0, who is the primary trainer and how many echelons down do commanders evaluate training?",
+    "expected_doc_substr": "adp-7-0-2024-04",
+    "expected_section_substr": "COMMANDERS ARE THE PRIMARY TRAINER",
+    "status": "active"
+  }
+]

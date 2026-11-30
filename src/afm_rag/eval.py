@@ -1,7 +1,9 @@
 """Retrieval evaluation metrics (Hit@K and MRR) on doctrine test cases."""
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from afm_rag.embeddings import OllamaEmbedder
 from afm_rag.store import HybridStore
@@ -14,6 +16,28 @@ class EvalCase:
     question: str
     expected_doc_substr: str
     expected_section_substr: str
+    status: str | None = None
+    category: str | None = None
+    subcategory: str | None = None
+
+
+def load_eval_cases(path: Path) -> list[EvalCase]:
+    """Read explicit corpus labels; empty labels must never count as retrieval successes."""
+    data = json.loads(path.read_text())
+    if not isinstance(data, list) or not data:
+        raise ValueError("Evaluation cases must be a nonempty JSON list.")
+    cases = []
+    for row in data:
+        if not isinstance(row, dict) or any(
+            not isinstance(row.get(field), str) or not row[field].strip()
+            for field in ("question", "expected_doc_substr", "expected_section_substr")
+        ):
+            raise ValueError("Each case needs nonempty question, document, and section labels.")
+        try:
+            cases.append(EvalCase(**row))
+        except TypeError as exc:
+            raise ValueError(f"Invalid evaluation case: {exc}") from exc
+    return cases
 
 
 FIXTURE_EVAL_CASES: tuple[EvalCase, ...] = (
@@ -70,7 +94,14 @@ def evaluate_retrieval(
 
     for case in cases:
         query_vec = embedder.embed_query(case.question)
-        results = store.search_hybrid(case.question, query_vec, top_k=top_k)
+        results = store.search_hybrid(
+            case.question,
+            query_vec,
+            top_k=top_k,
+            status=case.status,
+            category=case.category,
+            subcategory=case.subcategory,
+        )
 
         matched_rank: int | None = None
         doc_target = case.expected_doc_substr.lower()
@@ -97,6 +128,7 @@ def evaluate_retrieval(
                 "hit": hit,
                 "reciprocal_rank": reciprocal_rank,
                 "top_section": top_section,
+                "top_document": results[0].chunk.doc_id if results else "",
             }
         )
 

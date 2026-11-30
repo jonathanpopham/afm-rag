@@ -27,6 +27,11 @@ Read the source files in the numbered order below to learn the complete RAG pipe
 
 ## Quickstart Commands
 
+For a persistent local HTTP MCP service, resumable background ingestion, corpus
+audits, and deployment checks, see [Local deployment](docs/local-service.md).
+The service adds `ask_manuals` for local answers with citations and preserves the
+four original MCP tools and stdio transport.
+
 Run all commands inside `/Users/jag/antigravity/afm-rag`.
 
 ### 1. Sync and Verify Tests
