@@ -5,16 +5,18 @@ from pathlib import Path
 
 import numpy as np
 
+from afm_rag.chunker import chunk_document
 from afm_rag.cli import main
 from afm_rag.loader import load_markdown_dir
-from afm_rag.chunker import chunk_document
 from afm_rag.store import HybridStore
 
 
 def test_audit_detects_missing_source_and_vector_rows(tmp_path: Path, capsys) -> None:
     source = tmp_path / "manuals"
     source.mkdir()
-    (source / "navigation.md").write_text("# Map scale\nOne unit on a 1:50000 map is 50000 units.\n")
+    (source / "navigation.md").write_text(
+        "# Map scale\nOne unit on a 1:50000 map is 50000 units.\n"
+    )
     doc = load_markdown_dir(source)[0]
     chunks = chunk_document(doc)
     db = tmp_path / "index.db"
@@ -31,9 +33,8 @@ def test_audit_detects_missing_source_and_vector_rows(tmp_path: Path, capsys) ->
     assert report["missing_documents"] == ["missing"]
     assert not report["source_complete"]
 
-    with HybridStore(db, embedding_dims=4) as store:
-        with store.conn:
-            store.conn.execute("DELETE FROM chunks_vec")
+    with HybridStore(db, embedding_dims=4) as store, store.conn:
+        store.conn.execute("DELETE FROM chunks_vec")
     assert main(["audit", "--db", str(db)]) == 1
     report = json.loads(capsys.readouterr().out)
     assert not report["consistent"]
@@ -46,7 +47,36 @@ def test_read_commands_do_not_modify_the_index(tmp_path: Path) -> None:
         pass
     with HybridStore(db, read_only=True) as store:
         import sqlite3
+
         import pytest
 
         with pytest.raises(sqlite3.OperationalError, match="readonly"):
             store.conn.execute("DELETE FROM manuals")
+
+
+def test_eval_rejects_empty_gold_labels(tmp_path: Path, capsys) -> None:
+    db = tmp_path / "index.db"
+    with HybridStore(db):
+        pass
+    cases = tmp_path / "cases.json"
+    cases.write_text(
+        json.dumps(
+            [
+                {
+                    "question": "What is map scale?",
+                    "expected_doc_substr": "",
+                    "expected_section_substr": "",
+                }
+            ]
+        )
+    )
+    assert main(["eval", "--db", str(db), "--cases", str(cases)]) == 1
+    assert "nonempty" in capsys.readouterr().err
+
+
+def test_ingest_rejects_source_without_manuals(tmp_path: Path, capsys) -> None:
+    source = tmp_path / "empty-source"
+    source.mkdir()
+    db = tmp_path / "index.db"
+    assert main(["ingest", str(source), "--db", str(db)]) == 1
+    assert "no matching manuals" in capsys.readouterr().err.lower()

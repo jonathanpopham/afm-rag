@@ -71,3 +71,38 @@ def test_mcp_rejects_unbounded_result_requests(tmp_path: Path) -> None:
 
     asyncio.run(exercise())
 
+
+def test_mcp_answer_reports_missing_index_without_creating_it(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.db"
+    server = create_mcp_server(db_path=missing)
+
+    async def exercise() -> None:
+        result = await server.call_tool("ask_manuals", {"question": "What is map scale?"})
+        assert result.structured_content["exists"] is False
+
+    asyncio.run(exercise())
+    assert not missing.exists()
+
+
+def test_http_missing_vectors_is_not_ready(tmp_path: Path, monkeypatch) -> None:
+    import numpy as np
+
+    from afm_rag.chunker import chunk_document
+    from afm_rag.loader import load_markdown_dir
+
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "scale.md").write_text("# Scale\nMap scale is a ratio of map to ground distance.")
+    doc = load_markdown_dir(source)[0]
+    chunks = chunk_document(doc)
+    db = tmp_path / "index.db"
+    with HybridStore(db, embedding_dims=4) as store, store.conn:
+        store.upsert_manual(doc, chunks, np.ones((len(chunks), 4), dtype=np.float32))
+        store.conn.execute("DELETE FROM chunks_vec")
+    monkeypatch.setenv("AFM_RAG_OLLAMA_URL", "http://127.0.0.1:9")
+    server = create_mcp_server(db_path=db, embedding_dims=4)
+    with TestClient(server.streamable_http_app()) as client:
+        response = client.get("/readyz")
+    print(json.dumps({"event": "missing-vectors", "response": response.json()}))
+    assert response.status_code == 503
+    assert "vector" in response.json()["error"].lower()
